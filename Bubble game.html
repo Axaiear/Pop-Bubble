@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Pop Pop Bubbles</title>
+<style>
+  html, body { margin:0; height:100%; overflow:hidden; background:#0f0c29;
+               font-family: system-ui, sans-serif; touch-action:none; user-select:none; }
+  canvas { display:block; width:100%; height:100%; }
+  #hud { position:fixed; top:14px; left:0; right:0; text-align:center; color:#fff;
+         font-size:28px; font-weight:700; pointer-events:none; text-shadow:0 2px 8px #0008; }
+  #combo { position:fixed; top:62px; left:0; right:0; text-align:center; color:#ffd166;
+           font-size:20px; font-weight:700; pointer-events:none; opacity:0;
+           transition:opacity .3s; text-shadow:0 2px 6px #0008; }
+</style>
+</head>
+<body>
+<div id="hud">Score: <span id="score">0</span></div>
+<div id="combo"></div>
+<canvas id="c"></canvas>
+
+<script>
+const c = document.getElementById('c'), x = c.getContext('2d');
+let W, H, dpr;
+function resize() {
+  dpr = devicePixelRatio || 1;
+  W = innerWidth; H = innerHeight;
+  c.width = W * dpr; c.height = H * dpr;
+  x.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+addEventListener('resize', resize); resize();
+
+const colors = ['#ff6b6b','#ffd93d','#6bcb77','#4d96ff','#ff8fd8','#ffa94d'];
+let bubbles = [], parts = [], score = 0, combo = 0, comboTimer = 0, shake = 0, spawnT = 0;
+const scoreEl = document.getElementById('score');
+const comboEl = document.getElementById('combo');
+
+// Sound (koi file nahi chahiye)
+const ac = new (window.AudioContext || window.webkitAudioContext)();
+function pop(freq) {
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.frequency.setValueAtTime(freq, ac.currentTime);
+  o.frequency.exponentialRampToValueAtTime(freq * 2.5, ac.currentTime + 0.08);
+  g.gain.setValueAtTime(0.25, ac.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.15);
+  o.connect(g).connect(ac.destination);
+  o.start(); o.stop(ac.currentTime + 0.15);
+}
+
+function spawn() {
+  const r = 20 + Math.random() * 30;
+  bubbles.push({
+    x: r + Math.random() * (W - 2 * r), y: H + r, r,
+    vy: -(1 + Math.random() * 2), t: Math.random() * 10,
+    col: colors[(Math.random() * colors.length) | 0]
+  });
+}
+
+function burst(px, py, col) {
+  for (let i = 0; i < 18; i++) {
+    const a = Math.random() * 6.28, s = 2 + Math.random() * 6;
+    parts.push({ x: px, y: py, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 1, col });
+  }
+}
+
+function popAt(px, py) {
+  let hit = false;
+  for (let i = bubbles.length - 1; i >= 0; i--) {
+    const b = bubbles[i], dx = px - b.x, dy = py - b.y;
+    if (dx * dx + dy * dy <= b.r * b.r) {
+      bubbles.splice(i, 1);
+      burst(b.x, b.y, b.col);
+      hit = true;
+      combo++; comboTimer = 90;
+      score += combo;
+      scoreEl.textContent = score;
+      pop(300 + Math.min(combo, 20) * 30);
+      shake = 6;
+      if (combo > 1) { comboEl.textContent = combo + 'x COMBO!'; comboEl.style.opacity = 1; }
+      break;
+    }
+  }
+  if (!hit) { combo = 0; comboEl.style.opacity = 0; }
+}
+
+c.addEventListener('pointerdown', e => { ac.resume(); popAt(e.clientX, e.clientY); });
+
+function loop() {
+  x.save();
+  if (shake > 0) {
+    x.translate((Math.random() - .5) * shake, (Math.random() - .5) * shake);
+    shake *= .85; if (shake < .3) shake = 0;
+  }
+
+  const g = x.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#0f0c29'); g.addColorStop(1, '#302b63');
+  x.fillStyle = g; x.fillRect(-20, -20, W + 40, H + 40);
+
+  if (--spawnT <= 0) { spawn(); spawnT = 25 + Math.random() * 25; }
+
+  for (const b of bubbles) {
+    b.t += 0.05; b.y += b.vy; b.x += Math.sin(b.t) * 0.8;
+    const rg = x.createRadialGradient(b.x - b.r * .3, b.y - b.r * .3, b.r * .1, b.x, b.y, b.r);
+    rg.addColorStop(0, '#fff'); rg.addColorStop(.3, b.col); rg.addColorStop(1, b.col + '88');
+    x.beginPath(); x.arc(b.x, b.y, b.r, 0, 6.283); x.fillStyle = rg; x.fill();
+  }
+  bubbles = bubbles.filter(b => b.y + b.r > -10);
+
+  for (const p of parts) {
+    p.x += p.vx; p.y += p.vy; p.vy += 0.15; p.life -= 0.025;
+    x.globalAlpha = Math.max(p.life, 0);
+    x.fillStyle = p.col;
+    x.beginPath(); x.arc(p.x, p.y, 4 * p.life + 1, 0, 6.283); x.fill();
+  }
+  x.globalAlpha = 1;
+  parts = parts.filter(p => p.life > 0);
+
+  if (comboTimer > 0 && --comboTimer === 0) { combo = 0; comboEl.style.opacity = 0; }
+
+  x.restore();
+  requestAnimationFrame(loop);
+}
+loop();
+</script>
+</body>
+</html>
